@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Eva Voice Assistant</string>
-    <string name="accessibility_service_label">Eva Accessibility Assistant</string>
-    <string name="accessibility_service_description">Enables Eva to perform Home, Back, Skip Ad clicks, and enforce privacy hard-blocks on banking, UPI, OTP, and Gallery apps.</string>
+    <string name="app_name">Eva</string>
+    <string name="accessibility_service_label">Eva Phone Control</string>
+    <string name="accessibility_service_description">Enables Eva to read screen content, tap, scroll, perform Home/Back/Skip Ad, and enforce privacy hard-blocks on banking, UPI, OTP, and Gallery apps.</string>
+    <string name="notification_service_label">Eva Notification Reader</string>
 </resources>

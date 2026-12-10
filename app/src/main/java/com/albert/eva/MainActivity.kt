@@ -2,6 +2,7 @@ package com.albert.eva
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -23,6 +24,9 @@ import com.albert.eva.ai.AiConnectionMode
 import com.albert.eva.ai.EvaGeminiClient
 import com.albert.eva.audio.EvaAudioRouter
 import com.albert.eva.rules.EvaLocalRules
+import com.albert.eva.service.EvaAccessibilityService
+import com.albert.eva.service.EvaFloatingService
+import com.albert.eva.service.EvaNotificationService
 import com.albert.eva.speech.EvaSpeechPipeline
 import kotlinx.coroutines.launch
 
@@ -58,12 +62,17 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
         permissionLauncher.launch(permissions.toTypedArray())
 
         localRules = EvaLocalRules(this)
         geminiClient = EvaGeminiClient(this)
         audioRouter = EvaAudioRouter(this) { /* TTS initialized */ }
-        audioRouter.onSpeakingStateChanged = { speaking -> if (speaking) speechPipeline.pauseForTts() else speechPipeline.resumeAfterTts() }
+        audioRouter.onSpeakingStateChanged = { speaking ->
+            if (speaking) speechPipeline.pauseForTts() else speechPipeline.resumeAfterTts()
+        }
 
         val messagesState = mutableStateListOf(
             ChatBubble(
@@ -73,7 +82,7 @@ class MainActivity : ComponentActivity() {
             )
         )
         val isListeningState = mutableStateOf(false)
-        val wakeWordOnlyState = mutableStateOf(false) // Direct Mode ON by default
+        val wakeWordOnlyState = mutableStateOf(false)
         val selectedLocaleState = mutableStateOf("auto")
         val interimState = mutableStateOf("")
 
@@ -88,7 +97,14 @@ class MainActivity : ComponentActivity() {
             }
 
             lifecycleScope.launch {
-                val aiReply = geminiClient.ask(command, selectedLocaleState.value)
+                val lower = command.lowercase()
+                val wantsScreen = Regex("(screen|dikh\\s*raha|dikha|likha|website|page|summarize|kya\\s*hai)").containsMatchIn(lower)
+                val screenSummary = if (wantsScreen) EvaAccessibilityService.instance?.dumpScreenSummary() else null
+                val aiReply = if (!screenSummary.isNullOrBlank() && screenSummary != "BLOCKED_SENSITIVE_APP") {
+                    geminiClient.askWithScreen(command, selectedLocaleState.value, screenSummary)
+                } else {
+                    geminiClient.ask(command, selectedLocaleState.value)
+                }
                 messagesState.add(ChatBubble("Eva", aiReply.text, aiReply.modelUsed))
                 audioRouter.speak(aiReply.text, aiReply.locale)
             }
@@ -104,6 +120,10 @@ class MainActivity : ComponentActivity() {
             onListeningStateChanged = { active -> isListeningState.value = active },
             onErrorMessage = { err -> messagesState.add(ChatBubble("Eva", err, "Speech Error")) }
         )
+
+        if (intent?.action == Intent.ACTION_ASSIST) {
+            resumeMicOnForeground = true
+        }
 
         setContent {
             MaterialTheme {
@@ -122,7 +142,7 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = {
                                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                                 }) {
-                                    Text("Accessibility")
+                                    Text("Phone Control")
                                 }
                             }
                         )
@@ -238,6 +258,25 @@ class MainActivity : ComponentActivity() {
                         initialMode = geminiClient.getConnectionMode(),
                         initialUrl = geminiClient.getTermuxUrl(),
                         initialKey = geminiClient.getSavedStandaloneKey(),
+                        onToggleOverlay = {
+                            if (!Settings.canDrawOverlays(this)) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:$packageName")
+                                )
+                                startActivity(intent)
+                            } else if (EvaFloatingService.isRunning) {
+                                EvaFloatingService.stop(this)
+                            } else {
+                                EvaFloatingService.start(this)
+                            }
+                        },
+                        onOpenNotifications = {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        onOpenDefaultAssistant = {
+                            startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                        },
                         onDismiss = { showBackendSettings = false },
                         onSave = { mode, url, key ->
                             geminiClient.saveSettings(mode, url, key)
@@ -246,6 +285,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_ASSIST) {
+            resumeMicOnForeground = true
         }
     }
 
@@ -276,16 +322,21 @@ private fun BackendSettingsDialog(
     initialMode: AiConnectionMode,
     initialUrl: String,
     initialKey: String,
+    onToggleOverlay: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenDefaultAssistant: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (AiConnectionMode, String, String) -> Unit
 ) {
     var mode by remember { mutableStateOf(initialMode) }
     var termuxUrl by remember { mutableStateOf(initialUrl) }
     var standaloneKey by remember { mutableStateOf(initialKey) }
+    val overlayActive = EvaFloatingService.isRunning
+    val notifActive = EvaNotificationService.instance != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("AI Backend Settings") },
+        title = { Text("Eva Settings & Permissions") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -319,6 +370,26 @@ private fun BackendSettingsDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true
                     )
+                }
+                HorizontalDivider()
+                Text("Eva System Features", style = MaterialTheme.typography.labelMedium)
+                OutlinedButton(
+                    onClick = onToggleOverlay,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (overlayActive) "Stop Floating Eva Orb" else "Use Eva Over Any App (Overlay)")
+                }
+                OutlinedButton(
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (notifActive) "Notification Reader: Active" else "Enable Notification Reader")
+                }
+                OutlinedButton(
+                    onClick = onOpenDefaultAssistant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Set Eva as Default Assistant")
                 }
             }
         },

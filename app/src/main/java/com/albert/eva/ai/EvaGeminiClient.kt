@@ -30,12 +30,12 @@ class EvaGeminiClient(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val systemPrompt = """
         You are Eva (Ева), a polite, warm, natural 21-year-old female personal AI voice assistant for Albert Sir.
-        - In Hindi / Hinglish (hi-IN): Speak concisely in natural warm Hinglish (1-2 short sentences for TTS).
+        - In Hindi / Hinglish (hi-IN): Speak concisely in natural warm Hinglish (1-3 short sentences for TTS).
         - In Russian (ru-RU): Speak politely in formal Russian using "Вы".
         - Never guess facts, dates, or numbers. If unsure, politely state you cannot verify.
         - Never assist with UPI, Paytm, PhonePe, GPay, banking apps, OTPs, or Photos/Gallery.
@@ -83,12 +83,12 @@ class EvaGeminiClient(private val context: Context) {
             val missing = if (isRu) {
                 "Пожалуйста, запустите сервер Termux или укажите ключ в Настройках, Альберт сэр."
             } else {
-                "Albert Sir, kripya Termux backend start karein ya Backend Settings mein key paste karein."
+                "Albert Sir, kripya Termux backend start karein ya Settings mein Gemini API key paste karein."
             }
             return@withContext GeminiReply(missing, targetLocale, "backend-not-configured")
         }
 
-        val models = listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen")
+        val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
         for (model in models) {
             val result = callDirectGemini(apiKey, model, userText, targetLocale)
             if (result != null) return@withContext result
@@ -100,6 +100,22 @@ class EvaGeminiClient(private val context: Context) {
             "Maaf kijiye Albert Sir, AI server abhi respond nahi kar raha hai."
         }
         GeminiReply(fallbackErr, targetLocale, "unavailable")
+    }
+
+    suspend fun askWithScreen(
+        userText: String,
+        preferredLocale: String,
+        screenSummary: String
+    ): GeminiReply {
+        val augmented = """
+            $userText
+            
+            [Current Phone Screen UI Context]:
+            $screenSummary
+            
+            (If the user is asking about what is on screen, summarize it naturally in 1-3 short sentences. Otherwise answer their request.)
+        """.trimIndent()
+        return ask(augmented, preferredLocale)
     }
 
     private fun callTermuxBackend(
