@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_CALENDAR,
             Manifest.permission.WRITE_CALENDAR
         )
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
         localRules = EvaLocalRules(this)
         geminiClient = EvaGeminiClient(this)
         audioRouter = EvaAudioRouter(this) { /* TTS initialized */ }
+        audioRouter.onSpeakingStateChanged = { speaking -> if (speaking) speechPipeline.pauseForTts() else speechPipeline.resumeAfterTts() }
 
         val messagesState = mutableStateListOf(
             ChatBubble(
@@ -239,6 +241,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::speechPipeline.isInitialized) speechPipeline.stop()
     }
 
     override fun onDestroy() {

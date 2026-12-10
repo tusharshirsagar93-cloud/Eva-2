@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
 
@@ -17,6 +18,7 @@ class EvaAudioRouter(
 
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
     private var isInitialized = false
+    var onSpeakingStateChanged: ((Boolean) -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     override fun onInit(status: Int) {
@@ -30,6 +32,11 @@ class EvaAudioRouter(
             )
             tts?.setPitch(1.15f)
             tts?.setSpeechRate(1.06f)
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { onSpeakingStateChanged?.invoke(true) }
+                override fun onDone(utteranceId: String?) { onSpeakingStateChanged?.invoke(false) }
+                override fun onError(utteranceId: String?) { onSpeakingStateChanged?.invoke(false) }
+            })
         }
         onReady(isInitialized)
     }
@@ -70,7 +77,9 @@ class EvaAudioRouter(
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         }
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "eva_${System.currentTimeMillis()}")
+        onSpeakingStateChanged?.invoke(true)
+        val rc = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "eva_${System.currentTimeMillis()}")
+        if (rc == TextToSpeech.ERROR) onSpeakingStateChanged?.invoke(false)
     }
 
     private fun selectYoungFemaleVoice(engine: TextToSpeech, targetLocale: Locale): Voice? {

@@ -5,7 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.MediaStore
+import android.Manifest
+import android.content.pm.PackageManager
 import android.provider.Settings
+import android.telecom.TelecomManager
+import androidx.core.content.ContextCompat
 import android.view.KeyEvent
 import com.albert.eva.contacts.EvaContactResolver
 import com.albert.eva.security.EvaSecurityGuard
@@ -166,26 +170,38 @@ class EvaLocalRules(private val context: Context) {
             return LocalExecutionResult(true, if (isRu) "Открываю WhatsApp, Альберт сэр." else "Ji Albert Sir, WhatsApp khol rahi hoon.", locale, "OPEN_WHATSAPP")
         }
 
-        // 9. Call Contact
-        val callRegex = Regex("(?:call\\s+(.+)|(.+?)\\s+ko\\s+call\\s*(?:karo|lagao)|(.+?)\\s+को\\s+कॉल\\s*(?:करो|लगाओ)|позвони\\s+(.+))", RegexOption.IGNORE_CASE)
-        callRegex.find(text)?.let { match ->
-            val target = listOf(1, 2, 3, 4).map { match.groupValues[it].trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-            if (target.isNotEmpty()) {
-                val resolved = EvaContactResolver.resolveContact(context, target)
-                if (resolved != null) {
-                    val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        // 9. Call Contact (natural Hindi/Hinglish/English/Russian + Dual-SIM)
+        val simIdx = when {
+            Regex("""(?:sim\s*2|सिम\s*2)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) -> 1
+            else -> 0
+        }
+        val isCallIntent = Regex("""(?:\bcall\b|\bphone\b|कॉल|फ़ोन|फोन|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) &&
+            Regex("""(?:lagao|laga|karo|kar|dial|call|लगा|कर|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
+        if (isCallIntent) {
+            val cleanedTarget = text
+                .replace(Regex("""(?i)(?:sim\s*[12]|सिम\s*[12]|main\s+bhi\s+achha\s+h[uo]+|मैं\s+भी\s+अच्छा\s+हूं|मैं\s+भी\s+अच्छा\s+हूँ)"""), " ")
+                .replace(Regex("""(?i)(?:\b(?:kya|tum|mera|meri|mere|jara|zara|please|ko|se|call|phone|karo|lagao|laga|sakti|sakte|ho|hai|kar|do|dial)\b|क्या|तुम|मेरा|मेरी|मेरे|जरा|को|से|कॉल|फ़ोन|फोन|करो|लगाओ|लगा|सकती|सकते|हो|है|दो)"""), " ")
+                .replace(Regex("""\s+"""), " ").trim()
+            val candidate = cleanedTarget.split(" ").lastOrNull().orEmpty()
+            val resolved = EvaContactResolver.resolveContact(context, cleanedTarget)
+                ?: if (candidate.isNotEmpty() && candidate != cleanedTarget) EvaContactResolver.resolveContact(context, candidate) else null
+            if (resolved != null) {
+                val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                    runCatching {
+                        val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                        val accounts = tm.callCapablePhoneAccounts
+                        if (accounts.isNotEmpty()) callIntent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts.getOrElse(simIdx) { accounts[0] })
                     }
-                    runCatching { context.startActivity(callIntent) }.onFailure {
-                        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        context.startActivity(dial)
-                    }
-                    val msg = if (isRu) "Звоню ${resolved.displayName}, Альберт сэр." else "Ji Albert Sir, ${resolved.displayName} ko call laga rahi hoon."
-                    return LocalExecutionResult(true, msg, locale, "CALL_CONTACT")
                 }
-                val notFound = if (isRu) "Извините, Альберт сэр, контакт «$target» не найден." else "Maaf kijiye Albert Sir, \"$target\" contact list mein nahi mila. Main galat number guess nahi karungi."
+                runCatching { context.startActivity(callIntent) }.onFailure {
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+                }
+                val msg = if (isRu) "Звоню ${resolved.displayName}, Альберт сэр." else "Ji Albert Sir, ${resolved.displayName} ko call laga rahi hoon."
+                return LocalExecutionResult(true, msg, locale, "CALL_CONTACT")
+            }
+            if (cleanedTarget.isNotEmpty()) {
+                val notFound = if (isRu) "Извините, Альберт сэр, контакт «$cleanedTarget» не найден." else "Maaf kijiye Albert Sir, \"$cleanedTarget\" contact list mein nahi mila."
                 return LocalExecutionResult(true, notFound, locale, "CALL_NOT_FOUND")
             }
         }
