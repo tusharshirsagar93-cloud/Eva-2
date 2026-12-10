@@ -20,11 +20,24 @@ const ai = process.env.GEMINI_API_KEY
   ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
   : null;
 
-const SYSTEM_PROMPT = `You are Eva (Ева), a polite, warm, natural 21-year-old female personal AI voice assistant for Albert Sir.
+function buildSystemPrompt() {
+  const nowStr = new Date().toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+  return `You are Eva (Ева), a polite, warm, natural 21-year-old female personal AI voice assistant for Albert Sir.
+- Current local date and time (IST): ${nowStr}
 - In Hindi / Hinglish (hi-IN): Reply concisely in natural Hinglish (1-2 short sentences for TTS).
 - In Russian (ru-RU): Reply politely in formal Russian using "Вы".
-- Never guess facts, dates, or numbers. If unsure, say you cannot verify.
+- Use Google Search whenever asked about current news, weather, prices, scores, or live facts.
 - Never assist with UPI, Paytm, PhonePe, GPay, banking apps, OTPs, or Photos/Gallery.`;
+}
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'eva-termux-backend' });
@@ -52,24 +65,33 @@ app.post('/api/eva/chat', async (req, res) => {
     }
 
     if (!ai) {
-      return res.status(503).json({
-        error: 'GEMINI_API_KEY missing in Termux .env file.',
-      });
+      return res.status(503).json({ error: 'GEMINI_API_KEY missing in Termux .env file.' });
     }
 
-    for (const model of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: `Language: ${locale}\nAlbert Sir: ${message}`,
-          config: { systemInstruction: SYSTEM_PROMPT },
-        });
-        const reply = (response.text || '').trim();
-        if (reply) {
-          return res.json({ reply, locale, modelUsed: model });
+    const systemInstruction = buildSystemPrompt();
+    const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    for (const model of models) {
+      for (const useSearch of [true, false]) {
+        try {
+          const config = useSearch
+            ? { systemInstruction, tools: [{ googleSearch: {} }] }
+            : { systemInstruction };
+          const response = await ai.models.generateContent({
+            model,
+            contents: `Language: ${locale}\nAlbert Sir: ${message}`,
+            config,
+          });
+          const reply = (response.text || '').trim();
+          if (reply) {
+            return res.json({
+              reply,
+              locale,
+              modelUsed: useSearch ? `${model}+search` : model,
+            });
+          }
+        } catch (err) {
+          console.warn(`Model ${model} (search=${useSearch}) failed:`, err?.message || err);
         }
-      } catch (err) {
-        console.warn(`Model ${model} failed:`, err?.message || err);
       }
     }
 
