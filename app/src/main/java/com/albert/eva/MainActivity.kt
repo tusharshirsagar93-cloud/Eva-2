@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var localRules: EvaLocalRules
     private lateinit var speechPipeline: EvaSpeechPipeline
     private lateinit var geminiClient: EvaGeminiClient
+    private var resumeMicOnForeground = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -158,8 +159,13 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.weight(1f))
                             Button(
                                 onClick = {
-                                    if (isListeningState.value) speechPipeline.stop()
-                                    else speechPipeline.start()
+                                    if (isListeningState.value) {
+                                        resumeMicOnForeground = false
+                                        speechPipeline.stop()
+                                    } else {
+                                        resumeMicOnForeground = true
+                                        speechPipeline.start()
+                                    }
                                 }
                             ) {
                                 Text(if (isListeningState.value) "Stop Mic" else "Start Mic")
@@ -243,9 +249,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::speechPipeline.isInitialized && resumeMicOnForeground && !speechPipeline.isListening()) {
+            speechPipeline.start()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
-        if (::speechPipeline.isInitialized) speechPipeline.stop()
+        if (::speechPipeline.isInitialized) {
+            if (speechPipeline.isListening()) resumeMicOnForeground = true
+            speechPipeline.stop()
+        }
     }
 
     override fun onDestroy() {
