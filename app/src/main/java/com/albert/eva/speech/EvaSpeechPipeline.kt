@@ -98,6 +98,7 @@ class EvaSpeechPipeline(
                 isMutedForRestart = false
             }
         } catch (_: SecurityException) {
+            // Some OEMs restrict DND stream changes without policy access
         }
     }
 
@@ -192,7 +193,7 @@ class EvaSpeechPipeline(
     private fun handleTranscript(spoken: String) {
         val lower = spoken.lowercase().trim()
         for (variant in wakeVariants) {
-            if (lower == variant || lower.startsWith(variant + " ") || lower.startsWith(variant + ",")) {}\vert{} lower.startsWith("$variant,")) {
+            if (lower == variant || lower.startsWith(variant + " ") || lower.startsWith(variant + ",")) {
                 val stripped = spoken.drop(variant.length).trimStart(' ', ',', ':', '-')
                 onFinalCommand(if (stripped.isNotEmpty()) stripped else spoken)
                 return
