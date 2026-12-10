@@ -108,7 +108,7 @@ class EvaLocalRules(private val context: Context) {
 
         // 1. Flashlight / Torch
         if (Regex("(torch|flashlight|flash\\s*light|टॉर्च|फ्लैशलाइट|фонарик)").containsMatchIn(lower)) {
-            val turnOff = Regex("(off|band|bujhao|बंद|выключи)").containsMatchIn(lower)
+            val turnOff = Regex("(off|band|bujhao|ऑफ|बंद|выключи)").containsMatchIn(lower)
             val turnOn = Regex("(on|chalu|jalao|चालू|ऑन|включи)").containsMatchIn(lower)
             val enable = if (turnOff) false else true
             if (turnOn || turnOff) {
@@ -127,7 +127,7 @@ class EvaLocalRules(private val context: Context) {
         }
 
         // 2. Volume Control
-        if (Regex("(volume|awaaz|आवाज़|громкость)").containsMatchIn(lower)) {
+        if (Regex("(volume|awaaz|वॉल्यूम|आवाज़|आवाज|громкость)").containsMatchIn(lower)) {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)

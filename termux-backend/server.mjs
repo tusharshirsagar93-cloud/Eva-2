@@ -1,6 +1,5 @@
 import express from 'express';
 import dotenv from 'dotenv';
-import { GoogleGenAI } from '@google/genai';
 
 dotenv.config();
 
@@ -16,20 +15,11 @@ const BLOCKED_KEYWORDS = [
   'сбербанк', 'банк', 'отп', 'пароль', 'фото', 'галерея'
 ];
 
-const ai = process.env.GEMINI_API_KEY
-  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-  : null;
-
 function buildSystemPrompt() {
   const nowStr = new Date().toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata',
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true
   });
   return `You are Eva (Ева), a polite, warm, natural 21-year-old female personal AI voice assistant for Albert Sir.
 - Current local date and time (IST): ${nowStr}
@@ -39,9 +29,7 @@ function buildSystemPrompt() {
 - Never assist with UPI, Paytm, PhonePe, GPay, banking apps, OTPs, or Photos/Gallery.`;
 }
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'eva-termux-backend' });
-});
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 app.post('/api/eva/chat', async (req, res) => {
   try {
@@ -49,7 +37,6 @@ app.post('/api/eva/chat', async (req, res) => {
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'Message required' });
     }
-
     const lower = message.toLowerCase();
     const isRu = preferredLocale === 'ru-RU' || /[\u0400-\u04FF]/.test(message);
     const locale = isRu ? 'ru-RU' : 'hi-IN';
@@ -57,44 +44,61 @@ app.post('/api/eva/chat', async (req, res) => {
     if (BLOCKED_KEYWORDS.some((kw) => lower.includes(kw))) {
       return res.json({
         reply: isRu
-          ? 'Извините, Альберт сэр, по правилам безопасности я не могу открывать банковские приложения, UPI, OTP или Галерею.'
+          ? 'Извините, Альберт сэр, я не могу открывать банковские приложения, UPI, OTP или Галерею.'
           : 'Maaf kijiye Albert Sir, strict security policy ke tahat main UPI, banking apps, OTPs ya Photos/Gallery access nahi kar sakti.',
         locale,
-        modelUsed: 'termux-security-guard',
+        modelUsed: 'termux-security-guard'
       });
     }
 
-    if (!ai) {
-      return res.status(503).json({ error: 'GEMINI_API_KEY missing in Termux .env file.' });
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY missing in .env' });
     }
 
     const systemInstruction = buildSystemPrompt();
-    const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
     for (const model of models) {
       for (const useSearch of [true, false]) {
         try {
-          const config = useSearch
-            ? { systemInstruction, tools: [{ googleSearch: {} }] }
-            : { systemInstruction };
-          const response = await ai.models.generateContent({
-            model,
-            contents: `Language: ${locale}\nAlbert Sir: ${message}`,
-            config,
-          });
-          const reply = (response.text || '').trim();
+          const payload = {
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ parts: [{ text: `Language: ${locale}\nAlbert Sir: ${message}` }] }]
+          };
+          if (useSearch) payload.tools = [{ googleSearch: {} }];
+
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey
+              },
+              body: JSON.stringify(payload)
+            }
+          );
+          const data = await resp.json();
+          if (!resp.ok) {
+            console.warn(`Model ${model} (search=${useSearch}) ${resp.status}:`, data?.error?.message || data);
+            continue;
+          }
+          const reply = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
           if (reply) {
             return res.json({
               reply,
               locale,
-              modelUsed: useSearch ? `${model}+search` : model,
+              modelUsed: useSearch ? `${model}+search` : model
             });
           }
         } catch (err) {
-          console.warn(`Model ${model} (search=${useSearch}) failed:`, err?.message || err);
+          console.warn(`Model ${model} error:`, err?.message || err);
         }
       }
     }
-
     return res.status(502).json({ error: 'Gemini models unavailable right now.' });
   } catch (err) {
     return res.status(500).json({ error: err?.message || 'Internal error' });

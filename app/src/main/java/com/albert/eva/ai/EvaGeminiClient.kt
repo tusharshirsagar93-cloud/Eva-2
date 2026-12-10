@@ -29,8 +29,8 @@ class EvaGeminiClient(private val context: Context) {
     private val prefs = context.getSharedPreferences("eva_ai_settings", Context.MODE_PRIVATE)
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
     private val systemPrompt = """
@@ -42,9 +42,9 @@ class EvaGeminiClient(private val context: Context) {
     """.trimIndent()
 
     fun getConnectionMode(): AiConnectionMode {
-        val raw = prefs.getString("mode", AiConnectionMode.TERMUX_BACKEND.name)
+        val raw = prefs.getString("mode", AiConnectionMode.STANDALONE_DIRECT.name)
         return runCatching { AiConnectionMode.valueOf(raw ?: "") }
-            .getOrDefault(AiConnectionMode.TERMUX_BACKEND)
+            .getOrDefault(AiConnectionMode.STANDALONE_DIRECT)
     }
 
     fun getTermuxUrl(): String {
@@ -78,26 +78,28 @@ class EvaGeminiClient(private val context: Context) {
             if (termuxReply != null) return@withContext termuxReply
         }
 
-        val apiKey = getSavedStandaloneKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+        val apiKey = getSavedStandaloneKey().ifBlank { BuildConfig.GEMINI_API_KEY }.trim()
         if (apiKey.isBlank() || apiKey == "YOUR_GEMINI_API_KEY_HERE") {
             val missing = if (isRu) {
-                "Пожалуйста, запустите сервер Termux или укажите ключ в Настройках, Альберт сэр."
+                "Пожалуйста, укажите ключ Gemini в Настройках или запустите Termux, Альберт сэр."
             } else {
-                "Albert Sir, kripya Termux backend start karein ya Settings mein Gemini API key paste karein."
+                "Albert Sir, kripya Settings mein apni Gemini API key paste karein ya Termux backend start karein."
             }
             return@withContext GeminiReply(missing, targetLocale, "backend-not-configured")
         }
 
-        val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+        val models = listOf("gemini-3.5-flash-lite", "gemini-3.5-flash")
+        var lastError = ""
         for (model in models) {
-            val result = callDirectGemini(apiKey, model, userText, targetLocale)
+            val (result, err) = callDirectGemini(apiKey, model, userText, targetLocale)
             if (result != null) return@withContext result
+            if (!err.isNullOrBlank()) lastError = err
         }
 
         val fallbackErr = if (isRu) {
-            "Извините, Альберт сэр, сервер AI временно недоступен."
+            "Извините, Альберт сэр, сервер AI временно недоступен ($lastError)."
         } else {
-            "Maaf kijiye Albert Sir, AI server abhi respond nahi kar raha hai."
+            "Maaf kijiye Albert Sir, AI server respond nahi kar raha hai${if (lastError.isNotBlank()) " ($lastError)" else "."}"
         }
         GeminiReply(fallbackErr, targetLocale, "unavailable")
     }
@@ -152,9 +154,9 @@ class EvaGeminiClient(private val context: Context) {
         model: String,
         userText: String,
         targetLocale: String
-    ): GeminiReply? {
+    ): Pair<GeminiReply?, String?> {
         return try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
             val payload = JSONObject().apply {
                 put("systemInstruction", JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
@@ -166,24 +168,34 @@ class EvaGeminiClient(private val context: Context) {
 
             val req = Request.Builder()
                 .url(url)
+                .addHeader("x-goog-api-key", apiKey)
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching {
+                        JSONObject(body).optJSONObject("error")?.optString("status")
+                    }.getOrNull() ?: "HTTP ${resp.code}"
+                    return null to errMsg
+                }
                 val json = JSONObject(body)
-                val text = json.optJSONArray("candidates")
+                val parts = json.optJSONArray("candidates")
                     ?.optJSONObject(0)
                     ?.optJSONObject("content")
                     ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    ?.trim()
-                if (text.isNullOrEmpty()) null else GeminiReply(text, targetLocale, model)
+                val text = buildString {
+                    if (parts != null) {
+                        for (i in 0 until parts.length()) {
+                            append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                        }
+                    }
+                }.trim()
+                if (text.isEmpty()) (null to "empty") else (GeminiReply(text, targetLocale, model) to null)
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            null to (e.message ?: "network")
         }
     }
 }
