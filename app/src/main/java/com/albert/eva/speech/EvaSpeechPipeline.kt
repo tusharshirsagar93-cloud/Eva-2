@@ -110,11 +110,11 @@ class EvaSpeechPipeline(
         if (!isActive || isPausedForTts) return
 
         mainHandler.postDelayed({
-            if (!isActive || isPausedForTts) return@post
+            if (!isActive || isPausedForTts) return@postDelayed
             val mode = audioManager.mode
             if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
                 beginSession(1200L)
-                return@post
+                return@postDelayed
             }
 
             runCatching { speechRecognizer?.cancel() }
@@ -192,7 +192,7 @@ class EvaSpeechPipeline(
     private fun handleTranscript(spoken: String) {
         val lower = spoken.lowercase().trim()
         for (variant in wakeVariants) {
-            if (lower == variant || lower.startsWith("$variant ") \vert{}\vert{} lower.startsWith("$variant,")) {
+            if (lower == variant || lower.startsWith(variant + " ") || lower.startsWith(variant + ",")) {}\vert{} lower.startsWith("$variant,")) {
                 val stripped = spoken.drop(variant.length).trimStart(' ', ',', ':', '-')
                 onFinalCommand(if (stripped.isNotEmpty()) stripped else spoken)
                 return
