@@ -100,8 +100,9 @@ class MainActivity : ComponentActivity() {
                 } else {
                     geminiClient.ask(command, selectedLocaleState.value)
                 }
-                messagesState.add(ChatBubble("Eva", aiReply.text, aiReply.modelUsed))
-                audioRouter.speak(aiReply.text, aiReply.locale)
+                val finalReply = localRules.executeAiAction(aiReply.text, aiReply.locale)
+                messagesState.add(ChatBubble("Eva", finalReply, aiReply.modelUsed))
+                audioRouter.speak(finalReply, aiReply.locale)
             }
         }
 

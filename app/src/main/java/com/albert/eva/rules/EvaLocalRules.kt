@@ -111,7 +111,7 @@ class EvaLocalRules(private val context: Context) {
             val turnOff = Regex("(off|band|bujhao|ऑफ|बंद|выключи)").containsMatchIn(lower)
             val turnOn = Regex("(on|chalu|jalao|चालू|ऑन|включи)").containsMatchIn(lower)
             val enable = if (turnOff) false else true
-            if (turnOn || turnOff) {
+            if (turnOn || turnOff || lower.trim().length <= 16) {
                 val ok = setTorch(enable)
                 val msg = if (ok) {
                     if (isRu) {
@@ -351,9 +351,9 @@ class EvaLocalRules(private val context: Context) {
         }
 
         // 15. YouTube Search
-        val ytRegex = Regex("(?:youtube\\s*(?:pe|par|mein|on)?\\s*(.+?)\\s*(?:chalao|search|dikhao|play)|search\\s+youtube\\s+(?:for\\s+)?(.+))", RegexOption.IGNORE_CASE)
+        val ytRegex = Regex("(?:youtube\\s*(?:kholo\\s*(?:aur|and)?|pe|par|mein|on)?\\s*(.+?)\\s*(?:chalao|search|dikhao|play|lagao)|search\\s+youtube\\s+(?:for\\s+)?(.+)|(.+?)\\s+(?:gaana|song|songs|video)\\s*(?:lagao|chalao|bajao|play|लगाओ|चलाओ|बजाओ))", RegexOption.IGNORE_CASE)
         ytRegex.find(text)?.let { match ->
-            val q = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+            val q = listOf(1, 2, 3).mapNotNull { match.groupValues.getOrNull(it)?.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().replace(Regex("(?i)^(?:aur|and|tum|movie\\s*ke|ke)\\s+"), "").trim()
             if (q.isNotEmpty()) {
                 val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
                     setPackage("com.google.android.youtube")
@@ -397,8 +397,8 @@ class EvaLocalRules(private val context: Context) {
             Regex("""(?:sim\s*2|सिम\s*2)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) -> 1
             else -> 0
         }
-        val isCallIntent = Regex("""(?:\bcall\b|\bphone\b|कॉल|फ़ोन|फोन|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) &&
-            Regex("""(?:lagao|laga|karo|kar|dial|call|लगा|कर|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
+        val isCallIntent = Regex("""(?:\bcall\b|\bphone\b|\bdial\b|कॉल|काल|कोल|फ़ोन|फोन|नंबर|number|mila|मिला|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) &&
+            Regex("""(?:lagao|laga|lagana|karo|kar|dial|call|mila|laga\s*do|लगा|कर|डायल|मिला|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
         if (isCallIntent) {
             val positivePart = text.replace(Regex("""(?is).*?(?:ko\s+nahi|को\s+नहीं|nahi\s+lagana(?:\s+hai)?|नहीं\s+लगाना(?:\s+है)?)[,:\s]*"""), "")
             val cleanedTarget = positivePart
@@ -490,6 +490,52 @@ class EvaLocalRules(private val context: Context) {
         }
 
         return null
+    }
+
+    fun executeAiAction(rawAiText: String, locale: String): String {
+        val actionMatch = Regex("""\[ACTION:([A-Z_]+)(?:\|([^\]]*))?\]""").find(rawAiText) ?: return rawAiText
+        val cleanText = rawAiText.replace(actionMatch.value, "").trim()
+        val action = actionMatch.groupValues[1]
+        val args = actionMatch.groupValues.getOrNull(2)?.split("|").orEmpty()
+        val arg0 = args.getOrNull(0)?.trim().orEmpty()
+        val arg1 = args.getOrNull(1)?.trim().orEmpty()
+        when (action) {
+            "CALL" -> {
+                val resolved = EvaContactResolver.resolveContact(context, arg0)
+                if (resolved != null) {
+                    val simIdx = if (arg1.contains("2")) 1 else 0
+                    val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                        runCatching { val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager; val accounts = tm.callCapablePhoneAccounts; if (accounts.isNotEmpty()) callIntent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts.getOrElse(simIdx) { accounts[0] }) }
+                    }
+                    runCatching { context.startActivity(callIntent) }
+                }
+            }
+            "YOUTUBE" -> if (arg0.isNotEmpty()) {
+                val yt = Intent(Intent.ACTION_SEARCH).apply { setPackage("com.google.android.youtube"); putExtra("query", arg0); flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                runCatching { context.startActivity(yt) }.onFailure { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(arg0)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
+            }
+            "OPEN_URL" -> if (arg0.isNotEmpty()) {
+                val u = if (arg0.startsWith("http", true)) arg0 else if (arg0.contains(".") && !arg0.contains(" ")) "https://$arg0" else "https://www.google.com/search?q=${Uri.encode(arg0)}"
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
+            }
+            "OPEN_APP" -> if (arg0.isNotEmpty()) launchAppByLabel(arg0.lowercase())
+            "WHATSAPP" -> { val resolved = if (arg0.isNotEmpty()) EvaContactResolver.resolveContact(context, arg0) else null; if (resolved != null) openWhatsappChat(resolved.phoneNumber) else launchPackage("com.whatsapp") }
+            "TORCH" -> setTorch(!arg0.equals("off", true))
+            "VOLUME" -> evaluateAndExecute("volume $arg0", locale)
+            "ALARM" -> evaluateAndExecute("alarm $arg0", locale)
+            "TIMER" -> evaluateAndExecute("timer $arg0 sec", locale)
+            "SCROLL" -> EvaAccessibilityService.instance?.scrollScreen(down = !arg0.equals("up", true))
+            "CLICK" -> if (arg0.isNotEmpty()) EvaAccessibilityService.instance?.clickByText(arg0)
+            "TYPE" -> if (arg0.isNotEmpty()) EvaAccessibilityService.instance?.typeIntoFocusedOrFirstInput(arg0)
+            "HOME" -> EvaAccessibilityService.instance?.goHome()
+            "BACK" -> EvaAccessibilityService.instance?.goBack()
+            "SKIP_AD" -> EvaAccessibilityService.instance?.skipAd()
+            "NOTIFICATIONS" -> evaluateAndExecute("what did i miss", locale)
+            "BATTERY" -> evaluateAndExecute("battery", locale)
+            "DATE_TIME" -> evaluateAndExecute("aaj kaun sa din aur time hai", locale)
+        }
+        return cleanText
     }
 
     private fun setTorch(enable: Boolean): Boolean {
