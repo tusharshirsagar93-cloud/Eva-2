@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.albert.eva.BuildConfig
+import com.albert.eva.config.EvaConfigManager
 import com.albert.eva.security.EvaSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,7 +83,9 @@ class EvaGeminiClient(private val context: Context) {
         try {
             val nowStr = SimpleDateFormat("EEEE, d MMMM yyyy, hh:mm a z", Locale.ENGLISH).format(Date())
             val payload = JSONObject().apply {
-                put("systemInstruction", JSONObject().apply { put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))) })
+                put("systemInstruction", JSONObject().apply { val extraPrompt = EvaConfigManager.getExtraSystemPrompt(context)
+                    val finalSys = if (extraPrompt.isNotEmpty()) "$systemPrompt\n$extraPrompt" else systemPrompt
+                    put("parts", JSONArray().put(JSONObject().put("text", finalSys))) })
                 put("contents", JSONArray().put(JSONObject().apply { put("parts", JSONArray().put(JSONObject().put("text", "Current device date/time: $nowStr\nLanguage: $targetLocale\nAlbert Sir: $userText"))) }))
             }
             val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").addHeader("x-goog-api-key", apiKey).post(payload.toString().toRequestBody("application/json".toMediaType())).build()

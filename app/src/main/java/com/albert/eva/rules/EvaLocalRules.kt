@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import com.albert.eva.config.EvaConfigManager
 import com.albert.eva.contacts.EvaContactResolver
 import com.albert.eva.security.EvaSecurityGuard
 import com.albert.eva.service.CapturedNotification
@@ -517,7 +518,8 @@ class EvaLocalRules(private val context: Context) {
                 runCatching { context.startActivity(yt) }.onFailure { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(arg0)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
             }
             "OPEN_URL" -> if (arg0.isNotEmpty()) {
-                val u = if (arg0.startsWith("http", true)) arg0 else if (arg0.contains(".") && !arg0.contains(" ")) "https://$arg0" else "https://www.google.com/search?q=${Uri.encode(arg0)}"
+                val shortcut = EvaConfigManager.getUrlShortcut(context, arg0)
+                val u = shortcut ?: if (arg0.startsWith("http", true)) arg0 else if (arg0.contains(".") && !arg0.contains(" ")) "https://$arg0" else "https://www.google.com/search?q=${Uri.encode(arg0)}"
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
             }
             "OPEN_APP" -> if (arg0.isNotEmpty()) launchAppByLabel(arg0.lowercase())

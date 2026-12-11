@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "extraBlockedPackages": [],
+  "urlShortcuts": {
+    "bookmyshow": "https://in.bookmyshow.com",
+    "amazon": "https://www.amazon.in",
+    "flipkart": "https://www.flipkart.com",
+    "zomato": "https://www.zomato.com",
+    "swiggy": "https://www.swiggy.com",
+    "youtube": "https://www.youtube.com"
+  },
+  "extraSystemPrompt": ""
+}

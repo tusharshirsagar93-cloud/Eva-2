@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Eva Assistant</title>
+<style>
+  :root {
+    --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+    --primary: #4f46e5; --primary-soft: #eef2ff; --danger: #dc2626;
+    --danger-bg: #fef2f2; --danger-border: #fecaca; --ok: #15803d;
+    --ok-bg: #f0fdf4; --border: #e2e8f0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; width: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  .app { display: flex; flex-direction: column; height: 100vh; width: 100%; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .brand { display: flex; flex-direction: column; }
+  .brand-title { font-size: 18px; font-weight: 700; }
+  .sync-badge { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .mic-btn { border: none; border-radius: 20px; padding: 9px 16px; font-size: 13px; font-weight: 600; color: #fff; background: var(--primary); cursor: pointer; }
+  .mic-btn.active { background: var(--danger); }
+  .tabs { display: flex; background: var(--card); border-bottom: 1px solid var(--border); }
+  .tab { flex: 1; text-align: center; padding: 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+  .content { flex: 1; overflow-y: auto; padding: 12px 14px; display: none; flex-direction: column; gap: 10px; }
+  .content.active { display: flex; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 16px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .chip.active { background: var(--primary-soft); color: var(--primary); border-color: #c7d2fe; }
+  .interim { font-size: 12px; color: var(--primary); background: var(--primary-soft); padding: 7px 10px; border-radius: 10px; display: none; }
+  .chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
+  .bubble { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; max-width: 92%; }
+  .bubble.user { align-self: flex-end; background: var(--primary-soft); border-color: #c7d2fe; }
+  .bubble.eva { align-self: flex-start; }
+  .bubble-meta { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+  .bubble-text { font-size: 14px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+  .input-bar { display: flex; gap: 8px; padding: 10px 12px; background: var(--card); border-top: 1px solid var(--border); }
+  .input-bar input { flex: 1; border: 1px solid var(--border); border-radius: 20px; padding: 10px 14px; font-size: 14px; outline: none; background: var(--bg); color: var(--text); }
+  .input-bar button { border: none; border-radius: 20px; padding: 10px 16px; background: var(--primary); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .section-title { font-size: 13px; font-weight: 700; color: var(--muted); margin: 4px 0 2px; }
+  .apps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: var(--card); padding: 14px; border-radius: 16px; border: 1px solid var(--border); }
+  .app-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .app-icon { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 21px; color: #fff; font-weight: 700; }
+  .app-label { font-size: 11px; font-weight: 600; text-align: center; color: var(--text); }
+  .lock-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .lock-card { background: var(--danger-bg); border: 1px solid var(--danger-border); border-radius: 12px; padding: 10px 6px; text-align: center; color: var(--danger); font-size: 11px; font-weight: 600; }
+  .lock-card .ico { font-size: 16px; display: block; margin-bottom: 4px; }
+  .app-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 10px; font-size: 13px; }
+  .app-row.allowed { background: var(--ok-bg); }
+  .app-row.blocked { background: var(--danger-bg); }
+  .badge-ok { color: var(--ok); font-weight: 700; font-size: 12px; }
+  .badge-no { color: var(--danger); font-weight: 700; font-size: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .perm-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; }
+  .perm-title { font-size: 14px; font-weight: 600; }
+  .perm-sub { font-size: 11px; color: var(--muted); }
+  .switch { width: 46px; height: 26px; border-radius: 13px; background: #cbd5e1; position: relative; cursor: pointer; flex-shrink: 0; transition: background 0.15s; }
+  .switch.on { background: var(--primary); }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .switch.on::after { transform: translateX(20px); }
+  .btn-outline { width: 100%; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn-primary { border: none; background: var(--primary); color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .field { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-size: 13px; background: var(--bg); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-title">Eva Assistant</span>
+      <span class="sync-badge" id="syncStatus">Hybrid Mode · Ready</span>
+    </div>
+    <button class="mic-btn" id="micBtn" onclick="toggleMic()">Start Mic</button>
+  </div>
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('assistant', this)">Assistant</div>
+    <div class="tab" onclick="switchTab('apps', this)">Apps</div>
+    <div class="tab" onclick="switchTab('settings', this)">Permissions</div>
+  </div>
+  <div class="content active" id="tab-assistant">
+    <div class="chips">
+      <button class="chip active" id="modeDirect" onclick="setWakeMode(false)">Direct Mode</button>
+      <button class="chip" id="modeWake" onclick="setWakeMode(true)">Hello Eva</button>
+      <button class="chip active" id="lang-auto" onclick="setLocale('auto')">Auto</button>
+      <button class="chip" id="lang-hi-IN" onclick="setLocale('hi-IN')">Hinglish</button>
+      <button class="chip" id="lang-en-IN" onclick="setLocale('en-IN')">English</button>
+      <button class="chip" id="lang-ru-RU" onclick="setLocale('ru-RU')">Русский</button>
+    </div>
+    <div class="interim" id="interimBox"></div>
+    <div class="chat-list" id="chatList"></div>
+  </div>
+  <div class="content" id="tab-apps">
+    <div class="section-title">Permitted Apps</div>
+    <div class="apps-grid">
+      <div class="app-tile"><div class="app-icon" style="background:#0F9D58">📞</div><div class="app-label">Phone</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#25D366">💬</div><div class="app-label">WhatsApp</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#FF0000">▶</div><div class="app-label">YouTube</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#1E293B">🎵</div><div class="app-label">Music</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#2563EB">🌐</div><div class="app-label">Chrome</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#0284C7">📍</div><div class="app-label">Maps</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#1E293B">📷</div><div class="app-label">Camera</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#EA580C">🧮</div><div class="app-label">Calc</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#6D28D9">📅</div><div class="app-label">Schedule</div></div>
+      <div class="app-tile"><div class="app-icon" style="background:#475569">⚙</div><div class="app-label">Settings</div></div>
+    </div>
+    <div class="section-title" style="color:#b91c1c">Hard-Blocked Apps (Privacy Lock)</div>
+    <div class="lock-row">
+      <div class="lock-card"><span class="ico">🔒</span>GPay / UPI</div>
+      <div class="lock-card"><span class="ico">🔒</span>SBI / HDFC</div>
+      <div class="lock-card"><span class="ico">🔒</span>Photos / Gallery</div>
+    </div>
+    <div class="section-title" id="phoneAppsHeader">Phone Apps</div>
+    <div id="installedAppsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+  <div class="content" id="tab-settings">
+    <div class="card" id="permCard"></div>
+    <div class="card">
+      <div class="perm-title">AI Backend & Live Sync</div>
+      <div class="chips">
+        <button class="chip active" id="aiStandalone" onclick="setAiMode('STANDALONE_DIRECT')">Standalone</button>
+        <button class="chip" id="aiTermux" onclick="setAiMode('TERMUX_BACKEND')">Termux (.env)</button>
+      </div>
+      <input class="field" id="termuxUrlInput" placeholder="Termux Backend URL" style="display:none" />
+      <input class="field" id="geminiKeyInput" type="password" placeholder="Optional Gemini Key override" />
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" style="flex:1" onclick="saveSettings()">Save Settings</button>
+        <button class="btn-outline" style="flex:1" onclick="EvaBridge.syncNow()">Sync Now</button>
+      </div>
+    </div>
+  </div>
+  <div class="input-bar" id="inputBar">
+    <input id="cmdInput" type="text" placeholder="Hindi, Hinglish, English, Russian..." onkeydown="if(event.key==='Enter')sendText()" />
+    <button onclick="sendText()">Send</button>
+  </div>
+</div>
+<script>
+  let currentAiMode = 'STANDALONE_DIRECT';
+  function switchTab(name, el) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('inputBar').style.display = (name === 'assistant') ? 'flex' : 'none';
+    if (name === 'apps') loadApps();
+    if (name === 'settings') { loadPermissions(); loadAiSettings(); }
+  }
+  function addBubble(sender, text, meta) {
+    const list = document.getElementById('chatList');
+    const div = document.createElement('div');
+    div.className = 'bubble ' + (sender === 'Albert Sir' ? 'user' : 'eva');
+    const m = document.createElement('div'); m.className = 'bubble-meta'; m.textContent = sender + ' · ' + meta;
+    const t = document.createElement('div'); t.className = 'bubble-text'; t.textContent = text;
+    div.appendChild(m); div.appendChild(t); list.appendChild(div); list.scrollTop = list.scrollHeight;
+  }
+  function sendText() {
+    const inp = document.getElementById('cmdInput'); const val = inp.value.trim();
+    if (!val) return; inp.value = ''; EvaBridge.sendCommand(val);
+  }
+  function toggleMic() { EvaBridge.toggleMic(); }
+  function setWakeMode(wakeOnly) {
+    EvaBridge.setWakeWordOnly(wakeOnly);
+    document.getElementById('modeDirect').classList.toggle('active', !wakeOnly);
+    document.getElementById('modeWake').classList.toggle('active', wakeOnly);
+  }
+  function setLocale(code) {
+    EvaBridge.setLocale(code);
+    ['auto','hi-IN','en-IN','ru-RU'].forEach(c => {
+      const el = document.getElementById('lang-' + c);
+      if (el) el.classList.toggle('active', c === code);
+    });
+  }
+  function loadApps() {
+    const data = JSON.parse(EvaBridge.getInstalledAppsJson());
+    const box = document.getElementById('installedAppsList'); box.innerHTML = '';
+    document.getElementById('phoneAppsHeader').textContent = `Phone Apps (${data.allowedCount} Allowed · ${data.blockedCount} Locked)`;
+    data.apps.forEach(a => {
+      const row = document.createElement('div'); row.className = 'app-row ' + (a.blocked ? 'blocked' : 'allowed');
+      const left = document.createElement('span'); left.textContent = a.name;
+      const right = document.createElement('span'); right.className = a.blocked ? 'badge-no' : 'badge-ok'; right.textContent = a.blocked ? '🔒 Blocked' : '✓ Allowed';
+      row.appendChild(left); row.appendChild(right); box.appendChild(row);
+    });
+  }
+  function loadPermissions() {
+    const p = JSON.parse(EvaBridge.getPermissionsJson());
+    const items = [
+      ['mic', 'Microphone', 'Voice commands sunne ke liye', p.mic],
+      ['calls', 'Phone & Contacts', 'Contacts ko call lagane ke liye', p.calls],
+      ['calendar', 'Calendar & Reminders', 'Meetings aur reminders add karne ke liye', p.calendar],
+      ['notif_post', 'App Notifications', 'Floating orb notification ke liye', p.notifPost],
+      ['accessibility', 'Phone Control (Accessibility)', 'Screen read, click, scroll, Skip Ad', p.accessibility],
+      ['overlay', 'Floating Eva Orb (Overlay)', p.overlayPermitted ? 'Kisi bhi app ke upar Eva button' : 'Overlay permission allow karein', p.overlay],
+      ['notif_reader', 'Notification Reader', '"What did I miss" & WhatsApp reply', p.notifReader],
+      ['battery', 'Unrestricted Battery', 'Background me Eva band na ho', p.battery]
+    ];
+    const card = document.getElementById('permCard'); card.innerHTML = '';
+    items.forEach(([key, title, sub, on]) => {
+      const row = document.createElement('div'); row.className = 'perm-row';
+      row.innerHTML = `<div><div class="perm-title">${title}</div><div class="perm-sub">${sub}</div></div>`;
+      const sw = document.createElement('div'); sw.className = 'switch' + (on ? ' on' : '');
+      sw.onclick = () => EvaBridge.togglePermission(key);
+      row.appendChild(sw); card.appendChild(row);
+    });
+    const b1 = document.createElement('button'); b1.className = 'btn-outline'; b1.textContent = 'Set Eva as Default Assistant'; b1.onclick = () => EvaBridge.togglePermission('default_assistant');
+    const b2 = document.createElement('button'); b2.className = 'btn-outline'; b2.textContent = 'Open Full App Permissions'; b2.onclick = () => EvaBridge.togglePermission('app_details');
+    card.appendChild(b1); card.appendChild(b2);
+  }
+  function loadAiSettings() {
+    const s = JSON.parse(EvaBridge.getAiSettingsJson());
+    setAiMode(s.mode);
+    document.getElementById('termuxUrlInput').value = s.termuxUrl || '';
+    document.getElementById('geminiKeyInput').value = s.standaloneKey || '';
+  }
+  function setAiMode(mode) {
+    currentAiMode = mode;
+    document.getElementById('aiStandalone').classList.toggle('active', mode === 'STANDALONE_DIRECT');
+    document.getElementById('aiTermux').classList.toggle('active', mode === 'TERMUX_BACKEND');
+    document.getElementById('termuxUrlInput').style.display = (mode === 'TERMUX_BACKEND') ? 'block' : 'none';
+    document.getElementById('geminiKeyInput').style.display = (mode === 'STANDALONE_DIRECT') ? 'block' : 'none';
+  }
+  function saveSettings() {
+    EvaBridge.saveAiSettings(currentAiMode, document.getElementById('termuxUrlInput').value, document.getElementById('geminiKeyInput').value);
+    alert('Settings saved!');
+  }
+  window.onEvaMessage = (sender, text, meta) => addBubble(sender, text, meta);
+  window.onEvaListeningChanged = (active) => {
+    const btn = document.getElementById('micBtn');
+    btn.textContent = active ? 'Stop Mic' : 'Start Mic';
+    btn.classList.toggle('active', active);
+  };
+  window.onEvaInterim = (text) => {
+    const box = document.getElementById('interimBox');
+    if (text) { box.style.display = 'block'; box.textContent = 'Hearing: ' + text; } else { box.style.display = 'none'; }
+  };
+  window.onPermissionsUpdated = () => { if (document.getElementById('tab-settings').classList.contains('active')) loadPermissions(); };
+  window.onSyncStatus = (status) => { document.getElementById('syncStatus').textContent = status; };
+  (function init() {
+    const st = JSON.parse(EvaBridge.getInitialStateJson());
+    st.messages.forEach(m => addBubble(m.sender, m.text, m.meta));
+    window.onEvaListeningChanged(st.listening);
+    setWakeMode(st.wakeWordOnly);
+    setLocale(st.locale);
+    if (st.syncStatus) window.onSyncStatus(st.syncStatus);
+  })();
+</script>
+</body>
+</html>
