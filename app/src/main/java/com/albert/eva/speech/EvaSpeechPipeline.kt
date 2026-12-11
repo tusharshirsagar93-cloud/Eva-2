@@ -180,7 +180,7 @@ class EvaSpeechPipeline(
                         busyErrorStreak = 0
                         if (isOnline()) forceOfflineStt = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                        val spoken = normalizeEvaTranscript(matches?.firstOrNull()?.trim().orEmpty())
                         if (spoken.isNotEmpty()) {
                             handleTranscript(spoken)
                         }
@@ -192,7 +192,7 @@ class EvaSpeechPipeline(
                             ?.firstOrNull()
                             ?.trim()
                             .orEmpty()
-                        if (partial.isNotEmpty()) onInterimResult(partial)
+                        if (partial.isNotEmpty()) onInterimResult(normalizeEvaTranscript(partial))
                     }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
@@ -211,6 +211,12 @@ class EvaSpeechPipeline(
             speechRecognizer?.startListening(intent)
             mainHandler.postDelayed({ restoreChimeStreams() }, 500L)
         }, delayMs)
+    }
+
+    private fun normalizeEvaTranscript(raw: String): String {
+        return raw.replace(Regex("^(?:युवा|इवा|ईवा|एवा|एवं)(?=[\\s,:\\-]|$)"), "Eva")
+            .replace(Regex("\\b(?:युवा|इवा|ईवा|एवा|एवं)\\b"), "Eva")
+            .trim()
     }
 
     private fun handleTranscript(spoken: String) {

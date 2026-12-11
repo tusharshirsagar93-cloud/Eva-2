@@ -27,6 +27,8 @@ object EvaContactResolver {
         "डॉक्टर" to listOf("doctor", "dr")
     )
 
+    private val HONORIFICS = setOf("bhai", "ji", "sir", "madam", "didi", "bro", "mos")
+
     private val DEVANAGARI_CONSONANTS = mapOf(
         'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "ng",
         'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "ny",
@@ -93,6 +95,31 @@ object EvaContactResolver {
         return sb.toString().trim()
     }
 
+    private fun tokenizeName(raw: String): List<String> {
+        val out = mutableListOf<String>()
+        for (chunk in raw.split(Regex("[^a-zA-Z0-9]+"))) {
+            if (chunk.isEmpty()) continue
+            val parts = Regex("[A-Z]?[a-z]+|[A-Z]+(?=[A-Z]|$)|[0-9]+").findAll(chunk)
+            var added = false
+            for (p in parts) {
+                if (p.value.isNotEmpty()) {
+                    out.add(p.value.lowercase())
+                    added = true
+                }
+            }
+            if (!added) out.add(chunk.lowercase())
+        }
+        return out
+    }
+
+    private fun tokenSimilarity(q: String, c: String): Double {
+        if (q.isEmpty() || c.isEmpty()) return 0.0
+        if (q == c) return 1.0
+        if (c.startsWith(q) || q.startsWith(c)) return 0.92
+        val dist = levenshtein(q, c)
+        return 1.0 - dist.toDouble() / maxOf(q.length, c.length)
+    }
+
     fun resolveContact(context: Context, rawQuery: String): MatchedContact? {
         val digits = rawQuery.replace(Regex("[^\\d+]"), "")
         if (digits.length >= 6) {
@@ -105,9 +132,10 @@ object EvaContactResolver {
         val lowerQuery = rawQuery.lowercase().trim()
         val latinQuery = transliterateToLatin(lowerQuery)
 
-        // 1. Relation mapping (e.g., मम्मी -> Mummy / Mom)
-        for ((key, aliases) in RELATION_MAP) {
-            if (lowerQuery.contains(key)) {
+        val rawTokens = lowerQuery.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (rawTokens.size == 1) {
+            val aliases = RELATION_MAP[rawTokens[0]]
+            if (aliases != null) {
                 val hit = allContacts.firstOrNull { (name, _) ->
                     val n = name.lowercase()
                     aliases.any { alias -> n.contains(alias) }
@@ -118,30 +146,44 @@ object EvaContactResolver {
             }
         }
 
-        // 2. Exact / Transliterated substring match
-        val subHit = allContacts.firstOrNull { (name, _) ->
+        val exactHit = allContacts.firstOrNull { (name, _) ->
             val n = name.lowercase()
-            n == lowerQuery || n == latinQuery || n.contains(latinQuery)
+            n == lowerQuery || n == latinQuery || (latinQuery.length >= 4 && n.contains(latinQuery))
         }
-        if (subHit != null) {
-            return MatchedContact(subHit.first, subHit.second, "transliteration")
+        if (exactHit != null) {
+            return MatchedContact(exactHit.first, exactHit.second, "transliteration")
         }
 
-        // 3. Fuzzy Levenshtein fallback
+        val qTokens = latinQuery.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        if (qTokens.isEmpty()) return null
+        val hasPrimaryQuery = qTokens.any { it !in HONORIFICS }
+
         var best: Pair<String, String>? = null
         var bestScore = 0.0
         for (pair in allContacts) {
-            val n = pair.first.lowercase().replace(Regex("[^a-z0-9]"), "")
-            val q = latinQuery.replace(Regex("[^a-z0-9]"), "")
-            if (n.isEmpty() || q.isEmpty()) continue
-            val dist = levenshtein(q, n)
-            val sim = 1.0 - dist.toDouble() / maxOf(q.length, n.length)
-            if (sim >= 0.58 && sim > bestScore) {
-                bestScore = sim
+            val cTokens = tokenizeName(pair.first)
+            if (cTokens.isEmpty()) continue
+
+            var total = 0.0
+            var denom = 0.0
+            var primaryHit = false
+            for (qt in qTokens) {
+                val bestT = cTokens.maxOfOrNull { ct -> tokenSimilarity(qt, ct) } ?: 0.0
+                val isHon = qt in HONORIFICS && qTokens.size > 1
+                val weight = if (isHon) 0.35 else 1.0
+                if (!isHon && bestT >= 0.70) primaryHit = true
+                total += bestT * weight
+                denom += weight
+            }
+            var score = if (denom > 0) total / denom else 0.0
+            if (hasPrimaryQuery && !primaryHit) score *= 0.3
+
+            if (score >= 0.62 && score > bestScore) {
+                bestScore = score
                 best = pair
             }
         }
-        return best?.let { MatchedContact(it.first, it.second, "fuzzy") }
+        return best?.let { MatchedContact(it.first, it.second, "token-fuzzy") }
     }
 
     private fun loadPhoneContacts(context: Context): List<Pair<String, String>> {

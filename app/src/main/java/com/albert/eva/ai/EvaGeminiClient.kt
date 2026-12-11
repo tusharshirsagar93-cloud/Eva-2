@@ -184,7 +184,8 @@ class EvaGeminiClient(private val context: Context) {
                     put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
                 })
                 put("contents", JSONArray().put(JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", "Language: $targetLocale\nAlbert Sir: $userText")))
+                    val nowStr = java.text.SimpleDateFormat("EEEE, d MMMM yyyy, hh:mm a z", java.util.Locale.ENGLISH).format(java.util.Date())
+                    put("parts", JSONArray().put(JSONObject().put("text", "Current device date/time: $nowStr\nLanguage: $targetLocale\nAlbert Sir: $userText")))
                 }))
             }
 

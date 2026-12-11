@@ -323,14 +323,14 @@ class EvaLocalRules(private val context: Context) {
         }
 
         // 12. Time
-        if (Regex("(what\\s*time|kya\\s*time|kitne\\s*baje|कितने\\s*बजे|который\\s*час|сколько\\s*времени)").containsMatchIn(lower)) {
+        if (Regex("(\\btime\\b|what\\s*time|kya\\s*time|kitne\\s*baje|टाइम|समय|वक्त|कितने\\s*बजे|который\\s*час|сколько\\s*времени)").containsMatchIn(lower)) {
             val timeStr = SimpleDateFormat("hh:mm a", if (isRu) Locale("ru", "RU") else Locale("en", "IN")).format(Date())
             val msg = if (isRu) "Сейчас $timeStr, Альберт сэр." else "Albert Sir, abhi $timeStr ho rahe hain."
             return LocalExecutionResult(true, msg, locale, "TIME")
         }
 
         // 13. Date
-        if (Regex("(what\\s*date|what\\s*day|aaj\\s*kya\\s*tarikh|kaun\\s*sa\\s*din|कौन\\s*सा\\s*दिन|какое\\s*сегодня\\s*число)").containsMatchIn(lower)) {
+        if (Regex("(\\bdate\\b|what\\s*day|aaj\\s*kya\\s*tarikh|aaj\\s*kaun\\s*sa|kaun\\s*sa\\s*(din|day)|डेट|तारीख|कौन\\s*सा\\s*(दिन|डे)|आज\\s*(की\\s*डेट|का\\s*दिन|कौन\\s*सा)|какое\\s*сегодня\\s*число|какой\\s*сегодня\\s*день)").containsMatchIn(lower)) {
             val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", if (isRu) Locale("ru", "RU") else Locale("hi", "IN")).format(Date())
             val msg = if (isRu) "Сегодня $dateStr, Альберт сэр." else "Albert Sir, aaj $dateStr hai."
             return LocalExecutionResult(true, msg, locale, "DATE")
@@ -400,13 +400,12 @@ class EvaLocalRules(private val context: Context) {
         val isCallIntent = Regex("""(?:\bcall\b|\bphone\b|कॉल|फ़ोन|फोन|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower) &&
             Regex("""(?:lagao|laga|karo|kar|dial|call|लगा|कर|позвони)""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
         if (isCallIntent) {
-            val cleanedTarget = text
+            val positivePart = text.replace(Regex("""(?is).*?(?:ko\s+nahi|को\s+नहीं|nahi\s+lagana(?:\s+hai)?|नहीं\s+लगाना(?:\s+है)?)[,:\s]*"""), "")
+            val cleanedTarget = positivePart
                 .replace(Regex("""(?i)(?:sim\s*[12]|सिम\s*[12]|main\s+bhi\s+achha\s+h[uo]+|मैं\s+भी\s+अच्छा\s+हूं|मैं\s+भी\s+अच्छा\s+हूँ)"""), " ")
-                .replace(Regex("""(?i)(?:\b(?:kya|tum|mera|meri|mere|jara|zara|please|ko|se|call|phone|karo|lagao|laga|sakti|sakte|ho|hai|kar|do|dial)\b|क्या|तुम|मेरा|मेरी|मेरे|जरा|को|से|कॉल|फ़ोन|फोन|करो|लगाओ|लगा|सकती|सकते|हो|है|दो)"""), " ")
+                .replace(Regex("""(?i)(?:\b(?:eva|kya|tum|mujhe|mera|meri|mere|jara|zara|please|ko|se|to|call|phone|karo|lagao|laga|lagana|sakti|sakte|ho|hai|kar|do|dial)\b|एवा|इवा|ईवा|युवा|क्या|तुम|मुझे|मेरा|मेरी|मेरे|जरा|को|से|तो|कॉल|फ़ोन|फोन|करो|लगाओ|लगा|लगाना|सकती|सकते|हो|है|दो)"""), " ")
                 .replace(Regex("""\s+"""), " ").trim()
-            val candidate = cleanedTarget.split(" ").lastOrNull().orEmpty()
             val resolved = EvaContactResolver.resolveContact(context, cleanedTarget)
-                ?: if (candidate.isNotEmpty() && candidate != cleanedTarget) EvaContactResolver.resolveContact(context, candidate) else null
             if (resolved != null) {
                 val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(resolved.phoneNumber)}")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
@@ -471,7 +470,7 @@ class EvaLocalRules(private val context: Context) {
                 else -> {
                     val appTarget = lower
                         .replace(Regex("\\b(open|launch|kholo|chalao|app|please|karo)\\b"), " ")
-                        .replace(Regex("[खोलो|открой]"), " ")
+                        .replace(Regex("(?:खोलो|ओपन|चलाओ|открой)"), " ")
                         .trim()
                     if (appTarget.length >= 2) {
                         val launchedLabel = launchAppByLabel(appTarget)
@@ -516,7 +515,8 @@ class EvaLocalRules(private val context: Context) {
             val pkg = ri.activityInfo?.packageName ?: continue
             if (pkg in EvaSecurityGuard.BLOCKED_PACKAGES) continue
             val label = ri.loadLabel(pm).toString()
-            if (label.lowercase().contains(queryLower)) {
+            val latinQ = EvaContactResolver.transliterateToLatin(queryLower)
+            if (label.lowercase().contains(queryLower) || (latinQ.length >= 3 && label.lowercase().contains(latinQ))) {
                 launchPackage(pkg)
                 return label
             }
