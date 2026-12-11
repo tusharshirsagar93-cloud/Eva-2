@@ -9,5 +9,13 @@
     "swiggy": "https://www.swiggy.com",
     "youtube": "https://www.youtube.com"
   },
-  "extraSystemPrompt": ""
+  "extraSystemPrompt": "",
+  "firebaseConfig": {
+    "apiKey": "AIzaSyDDy_MrCLzwr2k9XCEP75Ja9SLAxEW_4Gk",
+    "authDomain": "primal-future-wf900.firebaseapp.com",
+    "projectId": "primal-future-wf900",
+    "storageBucket": "primal-future-wf900.firebasestorage.app",
+    "messagingSenderId": "261659639080",
+    "appId": "1:261659639080:web:06817634e34a70ee69e41d"
+  }
 }
