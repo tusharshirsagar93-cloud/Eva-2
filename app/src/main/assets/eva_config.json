@@ -9,7 +9,7 @@
     "swiggy": "https://www.swiggy.com",
     "youtube": "https://www.youtube.com"
   },
-  "extraSystemPrompt": "",
+  "extraSystemPrompt": "CRITICAL: When Language is hi-IN, ALWAYS reply in Hindi/Hinglish (Devanagari or Hinglish) and NEVER reply in Russian.",
   "firebaseConfig": {
     "apiKey": "AIzaSyDDy_MrCLzwr2k9XCEP75Ja9SLAxEW_4Gk",
     "authDomain": "primal-future-wf900.firebaseapp.com",
