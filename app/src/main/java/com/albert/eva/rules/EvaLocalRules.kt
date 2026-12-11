@@ -529,6 +529,7 @@ class EvaLocalRules(private val context: Context) {
             "ALARM" -> evaluateAndExecute("alarm $arg0", locale)
             "TIMER" -> evaluateAndExecute("timer $arg0 sec", locale)
             "SCROLL" -> EvaAccessibilityService.instance?.scrollScreen(down = !arg0.equals("up", true))
+            "SWIPE" -> EvaAccessibilityService.instance?.swipeHorizontal(left = !arg0.equals("right", true))
             "CLICK" -> if (arg0.isNotEmpty()) EvaAccessibilityService.instance?.clickByText(arg0)
             "TYPE" -> if (arg0.isNotEmpty()) EvaAccessibilityService.instance?.typeIntoFocusedOrFirstInput(arg0)
             "HOME" -> EvaAccessibilityService.instance?.goHome()

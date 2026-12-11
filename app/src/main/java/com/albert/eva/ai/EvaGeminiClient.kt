@@ -49,7 +49,7 @@ class EvaGeminiClient(private val context: Context) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    suspend fun ask(userText: String, preferredLocale: String): GeminiReply = withContext(Dispatchers.IO) {
+    suspend fun ask(userText: String, preferredLocale: String, screenContext: String? = null): GeminiReply = withContext(Dispatchers.IO) {
         val isRu = preferredLocale == "ru-RU" || userText.any { it in '\u0400'..'\u04FF' }
         val targetLocale = if (isRu) "ru-RU" else "hi-IN"
         val sec = EvaSecurityGuard.checkCommand(userText, isRu)

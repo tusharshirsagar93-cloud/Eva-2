@@ -112,17 +112,46 @@ class EvaAccessibilityService : AccessibilityService() {
         return findAndClickFuzzy(root, query.lowercase())
     }
 
+    private fun normText(s: String): String =
+        s.lowercase().replace(Regex("[^a-z0-9\u0900-\u097F\s]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    private fun matchesQuery(candidate: String, queryNorm: String, queryTokens: List<String>): Boolean {
+        if (candidate.isEmpty() || queryNorm.isEmpty()) return false
+        if (candidate.contains(queryNorm)) return true
+        if (queryTokens.isNotEmpty() && queryTokens.all { candidate.contains(it) }) return true
+        return false
+    }
+
     private fun findAndClickFuzzy(node: AccessibilityNodeInfo?, queryLower: String): Boolean {
         if (node == null) return false
-        val text = node.text?.toString()?.lowercase().orEmpty()
-        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-        if ((text.contains(queryLower) || desc.contains(queryLower)) && clickNodeOrParent(node)) {
+        val queryNorm = normText(queryLower)
+        val queryTokens = queryNorm.split(" ").filter { it.length >= 2 }
+        val text = normText(node.text?.toString().orEmpty())
+        val desc = normText(node.contentDescription?.toString().orEmpty())
+        if ((matchesQuery(text, queryNorm, queryTokens) || matchesQuery(desc, queryNorm, queryTokens)) && clickNodeOrParent(node)) {
             return true
         }
         for (i in 0 until node.childCount) {
             if (findAndClickFuzzy(node.getChild(i), queryLower)) return true
         }
         return false
+    }
+
+    fun swipeHorizontal(left: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() in EvaSecurityGuard.BLOCKED_PACKAGES) return false
+        val metrics = resources.displayMetrics
+        val y = metrics.heightPixels * 0.5f
+        val startX = if (left) metrics.widthPixels * 0.82f else metrics.widthPixels * 0.18f
+        val endX = if (left) metrics.widthPixels * 0.18f else metrics.widthPixels * 0.82f
+        val path = Path().apply {
+            moveTo(startX, y)
+            lineTo(endX, y)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 280))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 
     fun typeIntoFocusedOrFirstInput(textToType: String): Boolean {

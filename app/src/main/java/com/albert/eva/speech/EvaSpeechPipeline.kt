@@ -76,7 +76,7 @@ class EvaSpeechPipeline(
     }
 
     fun stop() {
-        mainHandler.post {
+        val action = Runnable {
             if (activePipeline === this) {
                 activePipeline = null
             }
@@ -90,6 +90,11 @@ class EvaSpeechPipeline(
             runCatching { speechRecognizer?.cancel() }
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run()
+        } else {
+            mainHandler.post(action)
         }
     }
 
