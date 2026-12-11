@@ -30,6 +30,14 @@ import com.albert.eva.ai.AiConnectionMode
 import com.albert.eva.ai.EvaGeminiClient
 import com.albert.eva.audio.EvaAudioRouter
 import com.albert.eva.rules.EvaLocalRules
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.albert.eva.security.EvaSecurityGuard
 import com.albert.eva.service.EvaAccessibilityService
 import com.albert.eva.service.EvaFloatingService
 import com.albert.eva.service.EvaNotificationService
@@ -126,6 +134,7 @@ class MainActivity : ComponentActivity() {
                 var inputText by remember { mutableStateOf("") }
                 var showBackendSettings by remember { mutableStateOf(false) }
                 var showPermissionsDialog by remember { mutableStateOf(false) }
+                var showAppAccessDialog by remember { mutableStateOf(false) }
                 val refreshTick by permissionRefreshTick
 
                 Scaffold(
@@ -134,6 +143,9 @@ class MainActivity : ComponentActivity() {
                         TopAppBar(
                             title = { Text("Eva Assistant", fontWeight = FontWeight.Bold) },
                             actions = {
+                                TextButton(onClick = { showAppAccessDialog = true }) {
+                                    Text("Apps")
+                                }
                                 TextButton(onClick = { showPermissionsDialog = true }) {
                                     Text("Permissions")
                                 }
@@ -300,11 +312,26 @@ class MainActivity : ComponentActivity() {
                                 startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
                             },
                             onOpenBatterySettings = {
-                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                runCatching {
+                                    if (!isIgnoringBatteryOptimizations()) {
+                                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                                    } else {
+                                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
+                                }.onFailure {
+                                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
                             },
                             onDismiss = { showPermissionsDialog = false }
                         )
                     }
+                }
+
+                if (showAppAccessDialog) {
+                    AppAccessDialog(
+                        context = this,
+                        onDismiss = { showAppAccessDialog = false }
+                    )
                 }
 
                 if (showBackendSettings) {
@@ -573,6 +600,183 @@ private fun BackendSettingsDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel")
+            }
+        }
+    )
+}
+
+private data class AppTileInfo(
+    val label: String,
+    val icon: String,
+    val bgHex: Long,
+    val pkgHint: String
+)
+
+@Composable
+private fun AppAccessDialog(
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    val permittedTiles = remember {
+        listOf(
+            AppTileInfo("Phone", "📞", 0xFF0F9D58, "com.android.dialer"),
+            AppTileInfo("WhatsApp", "💬", 0xFF25D366, "com.whatsapp"),
+            AppTileInfo("YouTube", "▶", 0xFFFF0000, "com.google.android.youtube"),
+            AppTileInfo("Music", "🎵", 0xFF1E293B, "music"),
+            AppTileInfo("Chrome", "🌐", 0xFF2563EB, "com.android.chrome"),
+            AppTileInfo("Maps", "📍", 0xFF0284C7, "com.google.android.apps.maps"),
+            AppTileInfo("Camera", "📷", 0xFF1E293B, "camera"),
+            AppTileInfo("Calc", "🧮", 0xFFEA580C, "calculator"),
+            AppTileInfo("Schedule", "📅", 0xFF6D28D9, "calendar"),
+            AppTileInfo("Settings", "⚙", 0xFF475569, "com.android.settings")
+        )
+    }
+
+    val installedApps = remember {
+        runCatching {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(intent, 0)
+                .mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = ri.loadLabel(pm).toString().trim()
+                    if (label.isEmpty()) return@mapNotNull null
+                    Triple(label, pkg, pkg in EvaSecurityGuard.BLOCKED_PACKAGES)
+                }
+                .distinctBy { it.second }
+                .sortedWith(compareBy<Triple<String, String, Boolean>> { !it.third }.thenBy { it.first.lowercase() })
+        }.getOrDefault(emptyList())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("App Access & Privacy Shield", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Permitted Apps",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                permittedTiles.chunked(4).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(item.bgHex)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(item.icon, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    item.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                        repeat(4 - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    "Hard-Blocked Apps (Privacy Lock)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color(0xFFB91C1C),
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("GPay / UPI", "SBI / HDFC", "Photos / Gallery").forEach { lockedLabel ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFEF2F2))
+                                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(12.dp))
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("🔒", style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                lockedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFB91C1C),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+
+                if (installedApps.isNotEmpty()) {
+                    HorizontalDivider()
+                    val allowedCount = installedApps.count { !it.third }
+                    val blockedCount = installedApps.count { it.third }
+                    Text(
+                        "Phone Apps ($allowedCount Allowed · $blockedCount Locked)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    installedApps.forEach { (appName, _, isBlocked) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isBlocked) Color(0xFFFEF2F2) else Color(0xFFF0FDF4))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                appName,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (isBlocked) "🔒 Blocked" else "✓ Allowed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isBlocked) Color(0xFFB91C1C) else Color(0xFF15803D),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Done")
             }
         }
     )

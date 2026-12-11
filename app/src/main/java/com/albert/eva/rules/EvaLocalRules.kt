@@ -493,9 +493,10 @@ class EvaLocalRules(private val context: Context) {
     }
 
     fun executeAiAction(rawAiText: String, locale: String): String {
-        val actionMatch = Regex("""\[ACTION:([A-Z_]+)(?:\|([^\]]*))?\]""").find(rawAiText) ?: return rawAiText
-        val cleanText = rawAiText.replace(actionMatch.value, "").trim()
-        val action = actionMatch.groupValues[1]
+        val actionRegex = Regex("""`?\[ACTION:([A-Za-z_]+)(?:\|([^\]]*))?\]`?""")
+        val actionMatch = actionRegex.find(rawAiText) ?: return rawAiText
+        val cleanText = actionRegex.replace(rawAiText, "").replace(Regex("\\s{2,}"), " ").trim()
+        val action = actionMatch.groupValues[1].uppercase()
         val args = actionMatch.groupValues.getOrNull(2)?.split("|").orEmpty()
         val arg0 = args.getOrNull(0)?.trim().orEmpty()
         val arg1 = args.getOrNull(1)?.trim().orEmpty()

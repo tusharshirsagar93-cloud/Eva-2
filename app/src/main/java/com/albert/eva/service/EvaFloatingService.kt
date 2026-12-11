@@ -67,6 +67,8 @@ class EvaFloatingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
@@ -109,7 +111,8 @@ class EvaFloatingService : Service() {
             } else {
                 geminiClient.ask(command, "auto")
             }
-            audioRouter.speak(reply.text, reply.locale)
+            val finalReply = localRules.executeAiAction(reply.text, reply.locale)
+            audioRouter.speak(finalReply, reply.locale)
         }
     }
 

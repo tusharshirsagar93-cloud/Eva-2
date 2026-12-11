@@ -21,6 +21,11 @@ class EvaAccessibilityService : AccessibilityService() {
         instance = this
     }
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         instance = null
         super.onDestroy()
@@ -29,7 +34,7 @@ class EvaAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg in EvaSecurityGuard.BLOCKED_PACKAGES) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
+            runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
         }
     }
 

@@ -30,7 +30,13 @@ class EvaSpeechPipeline(
     private var isPausedForTts = false
     private var isMutedForRestart = false
     private var busyErrorStreak = 0
+    private var noMatchStreak = 0
     private var forceOfflineStt = false
+
+    companion object {
+        @Volatile
+        private var activePipeline: EvaSpeechPipeline? = null
+    }
 
     private val wakeVariants = listOf(
         "hello eva", "hey eva", "ok eva", "eva",
@@ -55,9 +61,15 @@ class EvaSpeechPipeline(
                 onErrorMessage("SpeechRecognizer unavailable on this device.")
                 return@post
             }
+            val previous = activePipeline
+            if (previous != null && previous !== this) {
+                previous.stop()
+            }
+            activePipeline = this
             isActive = true
             isPausedForTts = false
             busyErrorStreak = 0
+            noMatchStreak = 0
             onListeningStateChanged(true)
             beginSession(0L)
         }
@@ -65,9 +77,13 @@ class EvaSpeechPipeline(
 
     fun stop() {
         mainHandler.post {
+            if (activePipeline === this) {
+                activePipeline = null
+            }
             isActive = false
             isPausedForTts = false
             busyErrorStreak = 0
+            noMatchStreak = 0
             mainHandler.removeCallbacksAndMessages(null)
             onListeningStateChanged(false)
             restoreChimeStreams()
@@ -159,7 +175,12 @@ class EvaSpeechPipeline(
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                                 busyErrorStreak = 0
-                                150L
+                                noMatchStreak++
+                                when {
+                                    noMatchStreak <= 1 -> 450L
+                                    noMatchStreak <= 3 -> 900L
+                                    else -> 1500L
+                                }
                             }
                             SpeechRecognizer.ERROR_NETWORK,
                             SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
@@ -178,6 +199,7 @@ class EvaSpeechPipeline(
                     override fun onResults(results: Bundle?) {
                         restoreChimeStreams()
                         busyErrorStreak = 0
+                        noMatchStreak = 0
                         if (isOnline()) forceOfflineStt = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val spoken = normalizeEvaTranscript(matches?.firstOrNull()?.trim().orEmpty())
@@ -204,6 +226,9 @@ class EvaSpeechPipeline(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLocale)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
                 if (!isOnline() || forceOfflineStt) {
                     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
