@@ -157,9 +157,7 @@ class EvaGeminiClient(private val context: Context) {
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            for (attempt in 0..1) {
-                try {
-                    client.newCall(req).execute().use { resp ->
+            client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string() ?: return null
                 val json = JSONObject(body)
@@ -179,7 +177,7 @@ class EvaGeminiClient(private val context: Context) {
         userText: String,
         targetLocale: String
     ): Pair<GeminiReply?, String?> {
-        return try {
+        try {
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
             val payload = JSONObject().apply {
                 put("systemInstruction", JSONObject().apply {
@@ -196,26 +194,28 @@ class EvaGeminiClient(private val context: Context) {
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching {
-                        JSONObject(body).optJSONObject("error")?.optString("status")
-                    }.getOrNull() ?: "HTTP ${resp.code}"
-                    return null to errMsg
-                }
-                val json = JSONObject(body)
-                val parts = json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                val text = buildString {
-                    if (parts != null) {
-                        for (i in 0 until parts.length()) {
-                            append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            for (attempt in 0..1) {
+                try {
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            val errMsg = runCatching {
+                                JSONObject(body).optJSONObject("error")?.optString("status")
+                            }.getOrNull() ?: "HTTP ${resp.code}"
+                            return null to errMsg
                         }
-                    }
-                }.trim()
+                        val json = JSONObject(body)
+                        val parts = json.optJSONArray("candidates")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("content")
+                            ?.optJSONArray("parts")
+                        val text = buildString {
+                            if (parts != null) {
+                                for (i in 0 until parts.length()) {
+                                    append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                                }
+                            }
+                        }.trim()
                         return if (text.isEmpty()) (null to "empty") else (GeminiReply(text, targetLocale, model) to null)
                     }
                 } catch (e: IOException) {
@@ -223,9 +223,9 @@ class EvaGeminiClient(private val context: Context) {
                     if (attempt == 1) return null to (e.message ?: "network")
                 }
             }
-            null to "network"
+            return null to "network"
         } catch (e: Exception) {
-            null to (e.message ?: "network")
+            return null to (e.message ?: "network")
         }
     }
 }
