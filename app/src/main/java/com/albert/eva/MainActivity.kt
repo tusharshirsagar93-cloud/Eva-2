@@ -1,10 +1,13 @@
 package com.albert.eva
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.albert.eva.ai.AiConnectionMode
 import com.albert.eva.ai.EvaGeminiClient
@@ -43,29 +49,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var speechPipeline: EvaSpeechPipeline
     private lateinit var geminiClient: EvaGeminiClient
     private var resumeMicOnForeground = false
+    private val permissionRefreshTick = mutableIntStateOf(0)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* Permissions handled gracefully at runtime */ }
+    ) {
+        permissionRefreshTick.intValue++
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val permissions = mutableListOf(
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.READ_CONTACTS,
-            Manifest.permission.CALL_PHONE,
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CALENDAR,
-            Manifest.permission.WRITE_CALENDAR
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        permissionLauncher.launch(permissions.toTypedArray())
+        requestCorePermissions()
 
         localRules = EvaLocalRules(this)
         geminiClient = EvaGeminiClient(this)
@@ -129,6 +124,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 var inputText by remember { mutableStateOf("") }
                 var showBackendSettings by remember { mutableStateOf(false) }
+                var showPermissionsDialog by remember { mutableStateOf(false) }
+                val refreshTick by permissionRefreshTick
 
                 Scaffold(
                     topBar = {
@@ -136,13 +133,11 @@ class MainActivity : ComponentActivity() {
                         TopAppBar(
                             title = { Text("Eva Assistant", fontWeight = FontWeight.Bold) },
                             actions = {
+                                TextButton(onClick = { showPermissionsDialog = true }) {
+                                    Text("Permissions")
+                                }
                                 TextButton(onClick = { showBackendSettings = true }) {
                                     Text("Settings")
-                                }
-                                TextButton(onClick = {
-                                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                }) {
-                                    Text("Phone Control")
                                 }
                             }
                         )
@@ -253,30 +248,69 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                if (showPermissionsDialog) {
+                    key(refreshTick) {
+                        PermissionsCenterDialog(
+                            micGranted = hasPermission(Manifest.permission.RECORD_AUDIO),
+                            callsAndContactsGranted = hasPermission(Manifest.permission.READ_CONTACTS) &&
+                                hasPermission(Manifest.permission.CALL_PHONE),
+                            calendarGranted = hasPermission(Manifest.permission.READ_CALENDAR) &&
+                                hasPermission(Manifest.permission.WRITE_CALENDAR),
+                            notificationsPostGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            } else true,
+                            accessibilityEnabled = EvaAccessibilityService.instance != null,
+                            overlayEnabled = Settings.canDrawOverlays(this) && EvaFloatingService.isRunning,
+                            overlayPermitted = Settings.canDrawOverlays(this),
+                            notificationReaderEnabled = EvaNotificationService.instance != null,
+                            batteryUnrestricted = isIgnoringBatteryOptimizations(),
+                            onRequestRuntimeOrOpenAppSettings = { permGranted ->
+                                if (!permGranted) {
+                                    requestCorePermissions()
+                                } else {
+                                    openAppDetailsSettings()
+                                }
+                            },
+                            onOpenAppDetails = { openAppDetailsSettings() },
+                            onToggleAccessibility = {
+                                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            },
+                            onToggleOverlay = {
+                                if (!Settings.canDrawOverlays(this)) {
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName")
+                                        )
+                                    )
+                                } else {
+                                    if (EvaFloatingService.isRunning) {
+                                        EvaFloatingService.stop(this)
+                                    } else {
+                                        EvaFloatingService.start(this)
+                                    }
+                                    permissionRefreshTick.intValue++
+                                }
+                            },
+                            onToggleNotificationReader = {
+                                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            },
+                            onOpenDefaultAssistant = {
+                                startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                            },
+                            onOpenBatterySettings = {
+                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            },
+                            onDismiss = { showPermissionsDialog = false }
+                        )
+                    }
+                }
+
                 if (showBackendSettings) {
                     BackendSettingsDialog(
                         initialMode = geminiClient.getConnectionMode(),
                         initialUrl = geminiClient.getTermuxUrl(),
                         initialKey = geminiClient.getSavedStandaloneKey(),
-                        onToggleOverlay = {
-                            if (!Settings.canDrawOverlays(this)) {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:$packageName")
-                                )
-                                startActivity(intent)
-                            } else if (EvaFloatingService.isRunning) {
-                                EvaFloatingService.stop(this)
-                            } else {
-                                EvaFloatingService.start(this)
-                            }
-                        },
-                        onOpenNotifications = {
-                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        },
-                        onOpenDefaultAssistant = {
-                            startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                        },
                         onDismiss = { showBackendSettings = false },
                         onSave = { mode, url, key ->
                             geminiClient.saveSettings(mode, url, key)
@@ -288,6 +322,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestCorePermissions() {
+        val permissions = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_CALENDAR,
+            Manifest.permission.WRITE_CALENDAR
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissionLauncher.launch(permissions.toTypedArray())
+    }
+
+    private fun hasPermission(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openAppDetailsSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+        )
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_ASSIST) {
@@ -297,6 +367,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        permissionRefreshTick.intValue++
         if (::speechPipeline.isInitialized && resumeMicOnForeground && !speechPipeline.isListening()) {
             speechPipeline.start()
         }
@@ -318,41 +389,161 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun PermissionsCenterDialog(
+    micGranted: Boolean,
+    callsAndContactsGranted: Boolean,
+    calendarGranted: Boolean,
+    notificationsPostGranted: Boolean,
+    accessibilityEnabled: Boolean,
+    overlayEnabled: Boolean,
+    overlayPermitted: Boolean,
+    notificationReaderEnabled: Boolean,
+    batteryUnrestricted: Boolean,
+    onRequestRuntimeOrOpenAppSettings: (Boolean) -> Unit,
+    onOpenAppDetails: () -> Unit,
+    onToggleAccessibility: () -> Unit,
+    onToggleOverlay: () -> Unit,
+    onToggleNotificationReader: () -> Unit,
+    onOpenDefaultAssistant: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Eva Permissions", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 430.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PermissionSwitchRow(
+                    title = "Microphone",
+                    subtitle = "Voice commands sunne ke liye",
+                    checked = micGranted,
+                    onToggle = { onRequestRuntimeOrOpenAppSettings(micGranted) }
+                )
+                PermissionSwitchRow(
+                    title = "Phone & Contacts",
+                    subtitle = "Contacts ko call lagane ke liye",
+                    checked = callsAndContactsGranted,
+                    onToggle = { onRequestRuntimeOrOpenAppSettings(callsAndContactsGranted) }
+                )
+                PermissionSwitchRow(
+                    title = "Calendar & Reminders",
+                    subtitle = "Meetings aur reminders add karne ke liye",
+                    checked = calendarGranted,
+                    onToggle = { onRequestRuntimeOrOpenAppSettings(calendarGranted) }
+                )
+                PermissionSwitchRow(
+                    title = "App Notifications",
+                    subtitle = "Foreground orb notification ke liye",
+                    checked = notificationsPostGranted,
+                    onToggle = { onRequestRuntimeOrOpenAppSettings(notificationsPostGranted) }
+                )
+                HorizontalDivider()
+                PermissionSwitchRow(
+                    title = "Phone Control (Accessibility)",
+                    subtitle = "Screen read, click, scroll, Skip Ad",
+                    checked = accessibilityEnabled,
+                    onToggle = { onToggleAccessibility() }
+                )
+                PermissionSwitchRow(
+                    title = "Floating Eva Orb (Overlay)",
+                    subtitle = if (overlayPermitted) "Kisi bhi app ke upar Eva button" else "Overlay permission allow karein",
+                    checked = overlayEnabled,
+                    onToggle = { onToggleOverlay() }
+                )
+                PermissionSwitchRow(
+                    title = "Notification Reader",
+                    subtitle = "\"What did I miss\" & WhatsApp reply",
+                    checked = notificationReaderEnabled,
+                    onToggle = { onToggleNotificationReader() }
+                )
+                PermissionSwitchRow(
+                    title = "Unrestricted Battery",
+                    subtitle = "Background me Eva band na ho",
+                    checked = batteryUnrestricted,
+                    onToggle = { onOpenBatterySettings() }
+                )
+                OutlinedButton(
+                    onClick = onOpenDefaultAssistant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Set Eva as Default Assistant")
+                }
+                TextButton(
+                    onClick = onOpenAppDetails,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Full App Permissions")
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PermissionSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onToggle
+        )
+    }
+}
+
+@Composable
 private fun BackendSettingsDialog(
     initialMode: AiConnectionMode,
     initialUrl: String,
     initialKey: String,
-    onToggleOverlay: () -> Unit,
-    onOpenNotifications: () -> Unit,
-    onOpenDefaultAssistant: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (AiConnectionMode, String, String) -> Unit
 ) {
     var mode by remember { mutableStateOf(initialMode) }
     var termuxUrl by remember { mutableStateOf(initialUrl) }
     var standaloneKey by remember { mutableStateOf(initialKey) }
-    val overlayActive = EvaFloatingService.isRunning
-    val notifActive = EvaNotificationService.instance != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Eva Settings & Permissions") },
+        title = { Text("AI Backend Settings") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Option A keeps your key safe inside Termux .env. Option B lets standalone APKs call Gemini directly.",
+                    "Standalone mode me bina Termux ke direct Gemini chalta hai.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = mode == AiConnectionMode.TERMUX_BACKEND,
-                        onClick = { mode = AiConnectionMode.TERMUX_BACKEND },
-                        label = { Text("Termux (.env)") }
-                    )
-                    FilterChip(
                         selected = mode == AiConnectionMode.STANDALONE_DIRECT,
                         onClick = { mode = AiConnectionMode.STANDALONE_DIRECT },
                         label = { Text("Standalone") }
+                    )
+                    FilterChip(
+                        selected = mode == AiConnectionMode.TERMUX_BACKEND,
+                        onClick = { mode = AiConnectionMode.TERMUX_BACKEND },
+                        label = { Text("Termux (.env)") }
                     )
                 }
                 if (mode == AiConnectionMode.TERMUX_BACKEND) {
@@ -370,26 +561,6 @@ private fun BackendSettingsDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true
                     )
-                }
-                HorizontalDivider()
-                Text("Eva System Features", style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(
-                    onClick = onToggleOverlay,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (overlayActive) "Stop Floating Eva Orb" else "Use Eva Over Any App (Overlay)")
-                }
-                OutlinedButton(
-                    onClick = onOpenNotifications,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (notifActive) "Notification Reader: Active" else "Enable Notification Reader")
-                }
-                OutlinedButton(
-                    onClick = onOpenDefaultAssistant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Set Eva as Default Assistant")
                 }
             }
         },
