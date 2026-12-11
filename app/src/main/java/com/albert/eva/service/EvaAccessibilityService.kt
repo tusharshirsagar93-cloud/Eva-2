@@ -113,7 +113,7 @@ class EvaAccessibilityService : AccessibilityService() {
     }
 
     private fun normText(s: String): String =
-        s.lowercase().replace(Regex("[^a-z0-9\u0900-\u097F\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        s.lowercase().replace(Regex("[^a-z0-9\u0900-\u097F\s]"), " ").replace(Regex("\s+"), " ").trim()
 
     private fun matchesQuery(candidate: String, queryNorm: String, queryTokens: List<String>): Boolean {
         if (candidate.isEmpty() || queryNorm.isEmpty()) return false
