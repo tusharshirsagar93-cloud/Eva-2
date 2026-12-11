@@ -3,6 +3,8 @@ package com.albert.eva.speech
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +30,7 @@ class EvaSpeechPipeline(
     private var isPausedForTts = false
     private var isMutedForRestart = false
     private var busyErrorStreak = 0
+    private var forceOfflineStt = false
 
     private val wakeVariants = listOf(
         "hello eva", "hey eva", "ok eva", "eva",
@@ -38,6 +41,13 @@ class EvaSpeechPipeline(
     )
 
     fun isListening(): Boolean = isActive
+
+    private fun isOnline(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
 
     fun start() {
         mainHandler.post {
@@ -151,6 +161,13 @@ class EvaSpeechPipeline(
                                 busyErrorStreak = 0
                                 150L
                             }
+                            SpeechRecognizer.ERROR_NETWORK,
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                            SpeechRecognizer.ERROR_SERVER -> {
+                                busyErrorStreak = 0
+                                forceOfflineStt = true
+                                300L
+                            }
                             else -> {
                                 busyErrorStreak = 0
                                 500L
@@ -161,6 +178,7 @@ class EvaSpeechPipeline(
                     override fun onResults(results: Bundle?) {
                         restoreChimeStreams()
                         busyErrorStreak = 0
+                        if (isOnline()) forceOfflineStt = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val spoken = matches?.firstOrNull()?.trim().orEmpty()
                         if (spoken.isNotEmpty()) {
@@ -186,6 +204,9 @@ class EvaSpeechPipeline(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLocale)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (!isOnline() || forceOfflineStt) {
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                }
             }
             speechRecognizer?.startListening(intent)
             mainHandler.postDelayed({ restoreChimeStreams() }, 500L)

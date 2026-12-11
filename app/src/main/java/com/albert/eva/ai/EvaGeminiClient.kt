@@ -1,16 +1,20 @@
 package com.albert.eva.ai
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.albert.eva.BuildConfig
 import com.albert.eva.security.EvaSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class GeminiReply(
@@ -31,6 +35,8 @@ class EvaGeminiClient(private val context: Context) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
         .build()
 
     private val systemPrompt = """
@@ -64,6 +70,13 @@ class EvaGeminiClient(private val context: Context) {
             .apply()
     }
 
+    private fun isNetworkAvailable(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     suspend fun ask(userText: String, preferredLocale: String): GeminiReply = withContext(Dispatchers.IO) {
         val isRu = preferredLocale == "ru-RU" || userText.any { it in '\u0400'..'\u04FF' }
         val targetLocale = if (isRu) "ru-RU" else "hi-IN"
@@ -76,6 +89,15 @@ class EvaGeminiClient(private val context: Context) {
         if (getConnectionMode() == AiConnectionMode.TERMUX_BACKEND) {
             val termuxReply = callTermuxBackend(getTermuxUrl(), userText, targetLocale)
             if (termuxReply != null) return@withContext termuxReply
+        }
+
+        if (!isNetworkAvailable()) {
+            val offlineMsg = if (isRu) {
+                "Сейчас нет интернета, Альберт сэр, но офлайн-команды (фонарик, громкость, будильник, звонки) работают."
+            } else {
+                "Albert Sir, abhi internet ya WiFi off hai—lekin offline commands (Torch, Volume, Alarm, Timer, Call, Apps) abhi bhi kaam karengi."
+            }
+            return@withContext GeminiReply(offlineMsg, targetLocale, "offline-mode")
         }
 
         val apiKey = getSavedStandaloneKey().ifBlank { BuildConfig.GEMINI_API_KEY }.trim()
@@ -135,7 +157,9 @@ class EvaGeminiClient(private val context: Context) {
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            for (attempt in 0..1) {
+                try {
+                    client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string() ?: return null
                 val json = JSONObject(body)
@@ -192,8 +216,14 @@ class EvaGeminiClient(private val context: Context) {
                         }
                     }
                 }.trim()
-                if (text.isEmpty()) (null to "empty") else (GeminiReply(text, targetLocale, model) to null)
+                        return if (text.isEmpty()) (null to "empty") else (GeminiReply(text, targetLocale, model) to null)
+                    }
+                } catch (e: IOException) {
+                    client.connectionPool.evictAll()
+                    if (attempt == 1) return null to (e.message ?: "network")
+                }
             }
+            null to "network"
         } catch (e: Exception) {
             null to (e.message ?: "network")
         }

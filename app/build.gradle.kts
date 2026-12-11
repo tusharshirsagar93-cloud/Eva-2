@@ -13,7 +13,7 @@ val localProps = Properties().apply {
     }
 }
 
-val geminiApiKey: String = (localProps.getProperty("GEMINI_API_KEY") ?: System.getenv("GEMINI_API_KEY") ?: "")
+val geminiApiKey: String = (localProps.getProperty("GEMINI_API_KEY") ?: System.getenv("GEMINI_API_KEY") ?: "").trim()
 
 android {
     namespace = "com.albert.eva"
